@@ -1038,8 +1038,14 @@ local function UpdateOverlayTextures(frame, frameName, scale, alphaMod)
     local overlayMap = errata[mapFileName]
     if not overlayMap then return end
 
-    local numOverlays = GetNumMapOverlays()
+    -- Use the ORIGINAL GetNumMapOverlays for discovery: the module-level global
+    -- override returns 0 while enabled, which would make every overlay render
+    -- as unexplored fog even in explored areas
+    local numOverlays = FogClear.origGetNumMapOverlays and FogClear.origGetNumMapOverlays() or GetNumMapOverlays()
     local pathLen = string.len(pathPrefix) + 1
+
+    -- Belt-and-braces: cosmic/instance maps can return nil here
+    if not numOverlays then return end
 
     -- Fetch actually discovered overlays from WoW API
     for i=1, numOverlays do
@@ -1219,8 +1225,10 @@ function FogClear.Enable()
 
     -- Hook GetNumMapOverlays to return 0 when overlays are initialized
     -- This prevents default Blizzard UI from drawing standard overlays
+    -- (keep the original: UpdateOverlayTextures needs it for discovery)
     if not FogClear.hookedGetNumMapOverlays then
-        local original_GetNumMapOverlays = GetNumMapOverlays
+        FogClear.origGetNumMapOverlays = GetNumMapOverlays
+        local original_GetNumMapOverlays = FogClear.origGetNumMapOverlays
         function GetNumMapOverlays()
             if FogClear.enabled and NUM_WORLDMAP_OVERLAYS == 0 then
                 return original_GetNumMapOverlays()

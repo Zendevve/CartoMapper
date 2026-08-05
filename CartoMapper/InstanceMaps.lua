@@ -114,14 +114,33 @@ if LibStub then
     end
 end
 
--- Process data tables sorted by localized name
+-- Resolve a zone name to a (continentIndex, zoneIndex) pair via the
+-- GetMapContinents/GetMapZones scan. SetMapByID does not exist in 3.3.5,
+-- so the data tables must be converted to SetMapZoom coordinate pairs.
+local function GetZoneCoords(zoneName)
+    local target = strlower(zoneName)
+    local continents = {GetMapContinents()}
+    for c = 1, #continents do
+        for i, z in ipairs({GetMapZones(c)}) do
+            if strlower(z) == target then
+                return c, i
+            end
+        end
+    end
+end
+
+-- Process data tables sorted by localized name; entries whose zone name
+-- cannot be resolved on this client are dropped from the dropdown.
 for key, idata in pairs(data) do
     local names = {}
     local name_data = {}
     for name, zdata in pairs(idata) do
         local locName = BZ[name]
-        table.insert(names, locName)
-        name_data[locName] = zdata
+        local cont, zoneIndex = GetZoneCoords(locName)
+        if cont and zoneIndex then
+            table.insert(names, locName)
+            name_data[locName] = {cont, zoneIndex}
+        end
     end
     table.sort(names)
     InstanceMaps.zone_names[key] = names
@@ -141,16 +160,16 @@ local function MapsterContinentButton_OnClick(button)
     InstanceMaps.mapCont = button.arg1
     InstanceMaps.mapContId = button:GetID()
     zoomOverride = true
-    SetMapZoom(-1)
+    SetMapZoom(0)
     zoomOverride = nil
 end
 
 local function MapsterZoneButton_OnClick(button)
     UIDropDownMenu_SetSelectedID(WorldMapZoneDropDown, button:GetID())
     InstanceMaps.mapZone = button:GetID()
-    local mapID = InstanceMaps.zone_data[InstanceMaps.mapCont][InstanceMaps.mapZone]
-    if mapID then
-        SetMapByID(mapID)
+    local zonePair = InstanceMaps.zone_data[InstanceMaps.mapCont][InstanceMaps.mapZone]
+    if zonePair then
+        SetMapZoom(zonePair[1], zonePair[2])
     end
 end
 

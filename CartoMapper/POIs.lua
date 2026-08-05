@@ -541,6 +541,10 @@ local pinPool = {}
 local activePins = {}
 local tooltipFrame
 
+-- Portal icon paths referenced by the Hellfire portal rows (TravelA/TravelH texName slots)
+local pATex = "Interface\\Icons\\Spell_Arcane_PortalStormwind"
+local pHTex = "Interface\\Icons\\Spell_Arcane_PortalOrgrimmar"
+
 -- Texture mapping for WotLK-compatible textures
 local Textures = {
     ["Dungeon"] = "Interface\\Minimap\\MiniMap-DungeonLocPort",
@@ -552,6 +556,8 @@ local Textures = {
     ["TravelA"] = "Interface\\TaxiFrame\\UI-Taxi-Icon-Green",
     ["TravelH"] = "Interface\\TaxiFrame\\UI-Taxi-Icon-Green",
     ["TravelN"] = "Interface\\TaxiFrame\\UI-Taxi-Icon-Green",
+    ["PortalA"] = "Interface\\Icons\\Spell_Arcane_PortalStormwind",
+    ["PortalH"] = "Interface\\Icons\\Spell_Arcane_PortalOrgrimmar",
     ["Spirit"] = "Interface\\TargetingFrame\\PortraitQuestGiver",
     ["Arrow"] = "Interface\\AddOns\\CartoMapper\\assets\\WorldMapArrow",
 }
@@ -579,6 +585,7 @@ local function ReleasePins()
         pin:SetScript("OnLeave", nil)
         pin:SetScript("OnClick", nil)
         pin.targetMapID = nil
+        pin.targetZone = nil
         if pin.texture then
             pin.texture:SetRotation(0)
             pin.texture:SetVertexColor(1, 1, 1, 1)
@@ -610,12 +617,28 @@ local function Pin_OnLeave(self)
     end
 end
 
+-- Resolve a zone name to (continentIndex, zoneIndex) for SetMapZoom.
+-- SetMapByID does not exist in 3.3.5, so zone jumps go through SetMapZoom.
+local function GetZoneCoords(zoneName)
+    local target = strlower(zoneName)
+    for c = 1, 4 do
+        for i, z in ipairs({GetMapZones(c)}) do
+            if strlower(z) == target then
+                return c, i
+            end
+        end
+    end
+end
+
 local function Pin_OnClick(self, button)
     if button == "RightButton" then
-        SetMapZoom(-1)
-    elseif self.targetMapID then
-        -- Zoom/Transition to target map if it is a zone crossing arrow
-        SetMapByID(self.targetMapID)
+        SetMapZoom(0)
+    elseif self.targetZone then
+        -- Zoom/Transition to target zone if it is a zone crossing arrow
+        local c, i = GetZoneCoords(self.targetZone)
+        if c and i then
+            SetMapZoom(c, i)
+        end
     end
 end
 
@@ -656,6 +679,18 @@ local function DrawPins()
             end
         elseif pinType == "FlightN" or pinType == "TravelN" then
             if DB.GetOpt("ShowTravelPoints") then isVisible = true end
+        elseif pinType == "PortalA" then
+            if playerFaction == "Alliance" then
+                if DB.GetOpt("ShowTravelPoints") then isVisible = true end
+            else
+                if DB.GetOpt("ShowTravelOpposing") then isVisible = true end
+            end
+        elseif pinType == "PortalH" then
+            if playerFaction == "Horde" then
+                if DB.GetOpt("ShowTravelPoints") then isVisible = true end
+            else
+                if DB.GetOpt("ShowTravelOpposing") then isVisible = true end
+            end
         end
 
         if isVisible then
@@ -690,6 +725,7 @@ local function DrawPins()
             
             pin.subtext = subtext
             pin.targetMapID = targetMapID
+            pin.targetZone = title
 
             pin:SetScript("OnEnter", Pin_OnEnter)
             pin:SetScript("OnLeave", Pin_OnLeave)

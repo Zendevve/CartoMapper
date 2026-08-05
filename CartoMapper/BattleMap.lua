@@ -86,7 +86,7 @@ local function ApplyBattleMapSettings()
             DB.SetOpt("battleMapY", yOfs)
         end)
     else
-        BattlefieldMinimap:RegisterForDrag(nil)
+        BattlefieldMinimap:RegisterForDrag()
         BattlefieldMinimap:SetScript("OnDragStart", nil)
         BattlefieldMinimap:SetScript("OnDragStop", nil)
     end
@@ -149,6 +149,7 @@ function BattleMap.Enable()
         BattleMap:RegisterEvent("ADDON_LOADED")
         BattleMap:SetScript("OnEvent", function(self, event, addon)
             if addon == "Blizzard_BattlefieldMinimap" then
+                if not BattleMap.enabled then return end
                 SetupMap()
                 self:UnregisterEvent("ADDON_LOADED")
             end
@@ -160,6 +161,9 @@ end
 
 function BattleMap.Disable()
     BattleMap.enabled = false
+    if BattleMap:IsEventRegistered("ADDON_LOADED") then
+        BattleMap:UnregisterEvent("ADDON_LOADED")
+    end
     ApplyBattleMapSettings()
 end
 

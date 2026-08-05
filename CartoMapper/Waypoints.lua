@@ -27,13 +27,32 @@ local pinPool = {}
 local arrowFrame = nil
 local zoneMapList = {}
 
+-- Yards per 0..1 map coordinate unit. Matches the 4.575 constant used by the
+-- speedometer in Coords.lua (as documented in refs/Carbonite/NxMap.lua:4368-4375).
+local YARDS_PER_UNIT = 4.575
+
 -- Approximate zone sizes in yards (fallback defaults)
 local zoneWidth = 2000
 local zoneHeight = 1333
 
+-- Aspect ratio (width/height) of the currently displayed zone. When the map is
+-- open this reflects the zone texture's real proportions so the yard math stays
+-- geometrically consistent; falls back to the default zone size ratio when the
+-- map is unavailable.
+local function GetZoneAspect()
+    local w = WorldMapDetailFrame and WorldMapDetailFrame:GetWidth()
+    local h = WorldMapDetailFrame and WorldMapDetailFrame:GetHeight()
+    if w and h and w > 0 and h > 0 then
+        return w / h
+    end
+    return zoneWidth / zoneHeight
+end
+
+-- Yard deltas between two map points (x is east, y is north in map space)
 local function GetYardVectors(x1, y1, x2, y2)
-    local dx = (x2 - x1) * zoneWidth
-    local dy = (y2 - y1) * zoneHeight * 1.5
+    local aspect = GetZoneAspect()
+    local dx = (x2 - x1) * YARDS_PER_UNIT
+    local dy = (y1 - y2) * YARDS_PER_UNIT * aspect
     return dx, dy
 end
 
@@ -470,7 +489,6 @@ local function Arrow_OnUpdate(self, elapsed)
     end
     
     -- Check if player is in the same zone as target waypoint
-    local continents = { GetMapContinents() }
     local currentContinent = GetCurrentMapContinent()
     local currentZone = GetCurrentMapZone()
     if currentContinent <= 0 or currentZone <= 0 then
@@ -582,11 +600,17 @@ local function Arrow_OnUpdate(self, elapsed)
             lastUpdate = 0
             if CartoMapper.DB.GetOpt("arrivalSound") then
                 if wp.isGate then
-                    local gateSound = CartoMapper.DB.GetOpt("gateArrivalSoundPath") or "Sound\\Interface\\LevelUp.wav"
-                    PlaySoundFile(gateSound)
+                    local gateSound = CartoMapper.DB.GetOpt("gateArrivalSoundPath")
+                    if not gateSound or gateSound == "" then gateSound = "Sound\\Interface\\LevelUp.wav" end
+                    if not pcall(PlaySoundFile, gateSound) then
+                        pcall(PlaySoundFile, "Sound\\Interface\\LevelUp.wav")
+                    end
                 else
-                    local finalSound = CartoMapper.DB.GetOpt("finalArrivalSoundPath") or "Sound\\Interface\\RaidWarning.wav"
-                    PlaySoundFile(finalSound)
+                    local finalSound = CartoMapper.DB.GetOpt("finalArrivalSoundPath")
+                    if not finalSound or finalSound == "" then finalSound = "Sound\\Interface\\RaidWarning.wav" end
+                    if not pcall(PlaySoundFile, finalSound) then
+                        pcall(PlaySoundFile, "Sound\\Interface\\RaidWarning.wav")
+                    end
                 end
             end
             UIErrorsFrame:AddMessage("Waypoint Reached!", 0.1, 1.0, 0.1, 1.0, 5)
@@ -600,8 +624,7 @@ local function Arrow_OnUpdate(self, elapsed)
     
     -- Calculate yaw rotation using corrected aspect ratio vectors
     local target_x, target_y = wp.x / 100, wp.y / 100
-    local dx = (target_x - px) * zoneWidth
-    local dy = (py - target_y) * zoneHeight * 1.5
+    local dx, dy = GetYardVectors(px, py, target_x, target_y)
     
     local targetAngle = math.atan2(dx, dy)
     local facing = GetPlayerFacing() or 0
@@ -815,7 +838,57 @@ local function CreateArrowFrame()
     arrowFrame:SetScript("OnUpdate", Arrow_OnUpdate)
 end
 
+-- Direct Chat Coordinate Detection (Social Integration)
+local function ParseAndHyperlinkCoords(msg)
+    if not msg then return nil end
+    if not CartoMapper.DB.GetOpt("waypoints") then return msg end
+    
+    -- Single-pass scan: gsub rewrites each coordinate pair in place without the
+    -- length-shift problems of a manual while-loop over a mutating string.
+    return (msg:gsub("(%d+%.?%d*)%s*[,%s]%s*(%d+%.?%d*)", function(xs, ys)
+        local x = tonumber(xs)
+        local y = tonumber(ys)
+        
+        -- Validate coordinates range (0 to 100)
+        if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
+            return string.format("|Hcmway:%s:%s|h|cff00ff00[%s, %s]|h|r", xs, ys, xs, ys)
+        end
+        return nil
+    end))
+end
+
+local channels = {
+    "CHAT_MSG_SAY",
+    "CHAT_MSG_YELL",
+    "CHAT_MSG_WHISPER",
+    "CHAT_MSG_WHISPER_INFORM",
+    "CHAT_MSG_PARTY",
+    "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID",
+    "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_GUILD",
+    "CHAT_MSG_OFFICER",
+    "CHAT_MSG_BATTLEGROUND",
+    "CHAT_MSG_BATTLEGROUND_LEADER",
+    "CHAT_MSG_CHANNEL"
+}
+
+local function ChatFilter(self, event, msg, ...)
+    local newMsg = ParseAndHyperlinkCoords(msg)
+    return false, newMsg, ...
+end
+
 -- API Lifecycle
+
+-- Hook wrapper for WorldMapFrame_Update. Skipped while Waypoints.Add is running so
+-- SetMapToCurrentZone()'s implicit map refresh can't re-enter the pin logic before
+-- the new waypoint has been inserted. Direct Waypoints.UpdateMapPins() calls are
+-- unaffected (the flag is only checked here, in the hook-driven invocation).
+local function WorldMapUpdateHook()
+    if Waypoints.inAdd then return end
+    Waypoints.UpdateMapPins()
+end
+
 function Waypoints.Enable()
     Waypoints.enabled = true
     
@@ -855,9 +928,17 @@ function Waypoints.Enable()
     
     -- Setup secure hooks for mapping
     if not Waypoints.hookedPOI then
-        hooksecurefunc("WorldMapFrame_Update", Waypoints.UpdateMapPins)
+        hooksecurefunc("WorldMapFrame_Update", WorldMapUpdateHook)
         hooksecurefunc("WorldMapFrame_SetPOIMaxBounds", UpdatePinScales)
         Waypoints.hookedPOI = true
+    end
+    
+    -- Install chat coordinate hyperlink filters (removed again in Disable)
+    if not Waypoints.filtersInstalled then
+        for _, chan in ipairs(channels) do
+            ChatFrame_AddMessageEventFilter(chan, ChatFilter)
+        end
+        Waypoints.filtersInstalled = true
     end
     
     -- Initialize event listener for flying capability and death/corpse checks
@@ -912,6 +993,8 @@ function Waypoints.Enable()
                             Waypoints.UpdateMapPins()
                         end
                         print("|cff00ff00[CartoMapper] Corpse waypoint set! Arrow is guiding you to your body.|r")
+                    else
+                        print("|cffff0000[CartoMapper] Could not locate your corpse; corpse waypoint not created.|r")
                     end
                 end
             elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
@@ -966,6 +1049,13 @@ function Waypoints.Disable()
         Waypoints.eventFrame:UnregisterAllEvents()
         Waypoints.eventFrame = nil
     end
+    
+    if Waypoints.filtersInstalled then
+        for _, chan in ipairs(channels) do
+            ChatFrame_RemoveMessageEventFilter(chan, ChatFilter)
+        end
+        Waypoints.filtersInstalled = nil
+    end
 end
 
 -- Slash command parser and processor
@@ -985,7 +1075,7 @@ function Waypoints.HandleSlashCommand(msg)
         return
     end
     
-    local startIdx, endIdx, xStr, yStr = string.find(msg, "(%d+%.?%d*)%s+(%d+%.?%d*)")
+    local startIdx, endIdx, xStr, yStr = string.find(msg, "(%d+%.?%d*)%s*[,%s]+%s*(%d+%.?%d*)")
     if not startIdx then
         print("|cffff0000[CartoMapper] Invalid coordinates format! Use /way [zone] x y [desc]|r")
         return
@@ -1063,6 +1153,9 @@ function Waypoints.Add(wp, skipActivate)
     end
     
     -- Normal waypoint: split if cross-zone and not flying capable
+    -- Flag the in-progress add so the WorldMapFrame_Update hook skips its pin
+    -- refresh while SetMapToCurrentZone() triggers it re-entrantly below.
+    Waypoints.inAdd = true
     SetMapToCurrentZone()
     local c = GetCurrentMapContinent()
     local z = GetCurrentMapZone()
@@ -1140,10 +1233,8 @@ function Waypoints.Add(wp, skipActivate)
             local p3 = splitList[idx+1]
             
             if p1.zone == p2.zone and p2.zone == p3.zone then
-                local dx1 = p2.x - p1.x
-                local dy1 = (p1.y - p2.y) * 1.5
-                local dx2 = p3.x - p2.x
-                local dy2 = (p2.y - p3.y) * 1.5
+                local dx1, dy1 = GetYardVectors(p1.x / 100, p1.y / 100, p2.x / 100, p2.y / 100)
+                local dx2, dy2 = GetYardVectors(p2.x / 100, p2.y / 100, p3.x / 100, p3.y / 100)
                 
                 local angle1 = math.atan2(dx1, dy1)
                 local angle2 = math.atan2(dx2, dy2)
@@ -1192,6 +1283,8 @@ function Waypoints.Add(wp, skipActivate)
             Waypoints.SetActive(wp)
         end
     end
+    
+    Waypoints.inAdd = false
     
     if WorldMapFrame and WorldMapFrame:IsShown() then
         Waypoints.UpdateMapPins()
@@ -1344,63 +1437,10 @@ function Waypoints.WayBack()
     print("|cff00ff00[CartoMapper] Position bookmarked. Use /way to navigate back later.|r")
 end
 
--- Direct Chat Coordinate Detection (Social Integration)
-local function ParseAndHyperlinkCoords(msg)
-    if not msg then return nil end
-    if not CartoMapper.DB.GetOpt("waypoints") then return msg end
-    
-    local result = msg
-    local startPos = 1
-    
-    while true do
-        local startIdx, endIdx, xStr, yStr = string.find(result, "(%d+%.?%d*)%s*[,%s]%s*(%d+%.?%d*)", startPos)
-        if not startIdx then break end
-        
-        local x = tonumber(xStr)
-        local y = tonumber(yStr)
-        
-        -- Validate coordinates range (0 to 100)
-        if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-            local coordsText = string.sub(result, startIdx, endIdx)
-            local link = string.format("|Hcmway:%s:%s|h|cff00ff00[%s]|h|r", xStr, yStr, coordsText)
-            result = string.sub(result, 1, startIdx - 1) .. link .. string.sub(result, endIdx + 1)
-            startPos = startIdx + string.len(link)
-        else
-            startPos = endIdx + 1
-        end
-    end
-    return result
-end
-
-local channels = {
-    "CHAT_MSG_SAY",
-    "CHAT_MSG_YELL",
-    "CHAT_MSG_WHISPER",
-    "CHAT_MSG_WHISPER_INFORM",
-    "CHAT_MSG_PARTY",
-    "CHAT_MSG_PARTY_LEADER",
-    "CHAT_MSG_RAID",
-    "CHAT_MSG_RAID_LEADER",
-    "CHAT_MSG_GUILD",
-    "CHAT_MSG_OFFICER",
-    "CHAT_MSG_BATTLEGROUND",
-    "CHAT_MSG_BATTLEGROUND_LEADER",
-    "CHAT_MSG_CHANNEL"
-}
-
-local function ChatFilter(self, event, msg, ...)
-    local newMsg = ParseAndHyperlinkCoords(msg)
-    return false, newMsg, ...
-end
-
-for _, chan in ipairs(channels) do
-    ChatFrame_AddMessageEventFilter(chan, ChatFilter)
-end
-
 -- Hyperlink Click Interceptor
 local origSetItemRef = SetItemRef
 function SetItemRef(link, text, button, chatFrame)
-    if link:sub(1, 5) == "cmway" then
+    if type(link) == "string" and link:sub(1, 5) == "cmway" then
         local _, xStr, yStr = string.split(":", link)
         local x = tonumber(xStr)
         local y = tonumber(yStr)
@@ -1433,34 +1473,29 @@ function SetItemRef(link, text, button, chatFrame)
 end
 
 -- Offline Dungeon Floor Quick-Cycling
+-- SetOverrideBindingClick doesn't exist in 3.3.5, so drive the cycling from a
+-- WorldMapFrame OnKeyDown handler instead (replacing the default handler also
+-- clears the key interception that would otherwise consume WASD movement).
 if WorldMapFrame then
-    -- Clear default key interception to prevent map frame from consuming WASD movement
-    WorldMapFrame:SetScript("OnKeyDown", nil)
-
-    -- Create hidden buttons to handle cycling via secure override bindings
-    local cycleUp = CreateFrame("Button", "CartoMapperCycleFloorUp", WorldMapFrame)
-    cycleUp:SetScript("OnClick", function()
-        local numFloors = GetNumDungeonMapLevels()
-        if numFloors and numFloors > 1 then
-            local currentFloor = GetCurrentMapDungeonLevel()
-            local newFloor = currentFloor + 1
-            if newFloor > numFloors then newFloor = 1 end
-            SetDungeonMapLevel(newFloor)
+    WorldMapFrame:SetScript("OnKeyDown", function(self, key)
+        if not WorldMapFrame:IsShown() then return end
+        
+        if key == "PAGEUP" then
+            local numFloors = GetNumDungeonMapLevels()
+            if numFloors and numFloors > 1 then
+                local currentFloor = GetCurrentMapDungeonLevel()
+                local newFloor = currentFloor + 1
+                if newFloor > numFloors then newFloor = 1 end
+                SetDungeonMapLevel(newFloor)
+            end
+        elseif key == "PAGEDOWN" then
+            local numFloors = GetNumDungeonMapLevels()
+            if numFloors and numFloors > 1 then
+                local currentFloor = GetCurrentMapDungeonLevel()
+                local newFloor = currentFloor - 1
+                if newFloor < 1 then newFloor = numFloors end
+                SetDungeonMapLevel(newFloor)
+            end
         end
     end)
-
-    local cycleDown = CreateFrame("Button", "CartoMapperCycleFloorDown", WorldMapFrame)
-    cycleDown:SetScript("OnClick", function()
-        local numFloors = GetNumDungeonMapLevels()
-        if numFloors and numFloors > 1 then
-            local currentFloor = GetCurrentMapDungeonLevel()
-            local newFloor = currentFloor - 1
-            if newFloor < 1 then newFloor = numFloors end
-            SetDungeonMapLevel(newFloor)
-        end
-    end)
-
-    -- Register override bindings active only while WorldMapFrame is shown
-    SetOverrideBindingClick(WorldMapFrame, true, "PAGEUP", "CartoMapperCycleFloorUp")
-    SetOverrideBindingClick(WorldMapFrame, true, "PAGEDOWN", "CartoMapperCycleFloorDown")
 end

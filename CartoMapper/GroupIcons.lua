@@ -11,10 +11,6 @@ local assetPath = "Interface\\AddOns\\CartoMapper\\assets\\"
 local normalTexture = assetPath .. "Normal"
 local groupTexturePattern = assetPath .. "Group%d"
 
--- Saved so Disable() can restore the original table instead of leaving a shared
--- global (other addons/UI elements read RAID_CLASS_COLORS too) permanently overwritten.
-local originalRaidClassColors
-
 local function UpdateUnitIcon(tex, unit)
     if not CartoMapper.DB.GetOpt("groupIcons") then return end
     if not tex or not unit then return end
@@ -37,7 +33,7 @@ local function UpdateUnitIcon(tex, unit)
     end
 
     -- Visual states (combat red flashing, dead grey flashing, AFK/inactive purple, class colored otherwise)
-    local classColor = RAID_CLASS_COLORS[classFileName]
+    local classColor = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[classFileName]) or RAID_CLASS_COLORS[classFileName]
     if (GetTime() % 1 < 0.5) then
         if UnitAffectingCombat(unit) then
             tex:SetVertexColor(0.8, 0, 0) -- red flashing
@@ -107,14 +103,6 @@ end
 function GroupIcons.Enable()
     GroupIcons.enabled = true
 
-    -- Support custom class color addons
-    if CUSTOM_CLASS_COLORS then
-        if not originalRaidClassColors then
-            originalRaidClassColors = RAID_CLASS_COLORS
-        end
-        RAID_CLASS_COLORS = CUSTOM_CLASS_COLORS
-    end
-
     FixWorldMapUnits(true)
     
     -- Check if we hooked it already
@@ -144,9 +132,6 @@ end
 
 function GroupIcons.Disable()
     GroupIcons.enabled = false
-    if originalRaidClassColors then
-        RAID_CLASS_COLORS = originalRaidClassColors
-    end
     FixWorldMapUnits(false)
     FixBattlefieldUnits(false)
 end

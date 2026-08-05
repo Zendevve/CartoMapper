@@ -274,9 +274,14 @@ function CartoMapper.CreateConfigFrame()
 
         s:SetScript("OnValueChanged", function(self, value)
             value = math.floor(value / stepVal + 0.5) * stepVal
-            DB.SetOpt(key, value)
             valText:SetText(string.format(fmt, value))
-            
+
+            -- Skip the DB write/live-updates when UpdateValue() set the slider
+            -- programmatically (re-entry guard) or when the value didn't change.
+            if self.updating or value == DB.GetOpt(key) then return end
+
+            DB.SetOpt(key, value)
+
             -- Live updates
             if key == "stationaryOpacity" or key == "movingOpacity" then
                 if CartoMapper.UpdateMapOpacity then CartoMapper.UpdateMapOpacity() end
@@ -309,7 +314,9 @@ function CartoMapper.CreateConfigFrame()
 
         s.UpdateValue = function()
             local current = DB.GetOpt(key)
+            s.updating = true
             s:SetValue(current or minVal)
+            s.updating = false
             valText:SetText(string.format(fmt, current or minVal))
             if initialValues[key] == nil then
                 initialValues[key] = current
@@ -376,7 +383,7 @@ function CartoMapper.CreateConfigFrame()
     CreateCheckbox(panelGen, "Remember Zoom Level", "rememberZoom", "Maintains zoom level and map offsets when closing/reopening the map.", 15, -45, false)
     CreateCheckbox(panelGen, "Show Zone & Fishing Levels", "zoneLevels", "Shows recommended levels and fishing skill required on map Continent tooltips.", 15, -75, false)
     CreateCheckbox(panelGen, "Auto-Change Zone on Move", "autoChangeZones", "Automatically updates the map to your current zone when moving.", 15, -105, false)
-    CreateCheckbox(panelGen, "Browse Instance Maps", "instanceMaps", "Allows viewing instance and battleground maps from the world map continent/zone menus.", 15, -135, true)
+    CreateCheckbox(panelGen, "Browse Instance Maps", "instanceMaps", "Allows viewing instance and battleground maps from the world map continent/zone menus.", 15, -135, false)
     CreateCheckbox(panelGen, "Show Coordinates", "coords", "Show cursor and player coordinates at the bottom of the map.", 15, -165, false)
     CreateCheckbox(panelGen, "Show Player Speed & ETA", "coordsSpeed", "Append running speed (yd/s) to coordinates, plus ETA when a waypoint is active.", 15, -195, false)
     CreateSlider(panelGen, "Coordinates Accuracy", "coordsAccuracy", 0, 2, 1, "%.0f", "Sets the number of decimal places for map coordinates.", 15, -225, false)
@@ -415,7 +422,7 @@ function CartoMapper.CreateConfigFrame()
     CreateCheckbox(panelWin, "Click-Through Map", "clickThrough", "Makes the windowed map click-through so you can move and steer your character. Hold Alt key to temporarily interact.", 15, -65, false)
     CreateCheckbox(panelWin, "No Fade On Cursor Hover", "NoFadeCursor", "Suspends movement fading when hovering your cursor over the windowed map.", 15, -95, false)
     CreateCheckbox(panelWin, "Lock Map Position", "lockMap", "Prevents dragging and moving the windowed map frame.", 15, -125, false)
-    CreateCheckbox(panelWin, "Hide Town & City Icons", "hideTownCityIcons", "Hides default Blizzard city/town icons on the continent maps.", 15, -155, true)
+    CreateCheckbox(panelWin, "Hide Town & City Icons", "hideTownCityIcons", "Hides default Blizzard city/town icons on the continent maps.", 15, -155, false)
     
     CreateSlider(panelWin, "Map Window Scale", "mapScale", 0.5, 4.0, 0.05, "%.2f", "Adjusts the overall scale/size of the windowed map frame. Also adjustable via Ctrl + Scroll on the map itself.", 15, -185, false)
     CreateSlider(panelWin, "Stationary Opacity", "stationaryOpacity", 0.1, 1.0, 0.05, "%.2f", "Opacity of the windowed map when standing still.", 15, -245, false)
@@ -543,5 +550,8 @@ function CartoMapper.CreateConfigFrame()
 
     -- Initial Select Tab
     SelectTab(1)
+    -- Seed initialValues and sync all widgets (incl. granular POI checkboxes and
+    -- radio buttons) to their saved state so first open shows correct values.
+    configFrame:UpdateAllValues()
     configFrame:Hide()
 end

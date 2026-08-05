@@ -308,12 +308,29 @@ SlashCmdList["CARTOMAPPER"] = SlashHandler
 
 -- Support reminder printed on map opening (rate-limited to once every 15 minutes)
 local lastDonateMessageTime = 0
-if WorldMapFrame then
+
+local function InstallDonateHook()
+    if not WorldMapFrame then return end
     WorldMapFrame:HookScript("OnShow", function()
         local now = GetTime()
         if now - lastDonateMessageTime > 900 then -- 900 seconds = 15 minutes
             lastDonateMessageTime = now
             DEFAULT_CHAT_FRAME:AddMessage("|cff00ffb0[CartoMapper]|r: Like this addon? Support development at |cffffd700buymeacoffee.com/zendevve|r ☕")
+        end
+    end)
+end
+
+if WorldMapFrame then
+    InstallDonateHook()
+else
+    -- WorldMapFrame may not exist yet at ADDON_LOADED time (Blizzard_WorldMap loads
+    -- lazily). Wait for it before installing the OnShow hook.
+    local donateHookFrame = CreateFrame("Frame")
+    donateHookFrame:RegisterEvent("ADDON_LOADED")
+    donateHookFrame:SetScript("OnEvent", function(self, event, addon)
+        if addon == "Blizzard_WorldMap" then
+            self:UnregisterEvent("ADDON_LOADED")
+            InstallDonateHook()
         end
     end)
 end

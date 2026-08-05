@@ -48,13 +48,18 @@ function DB.Initialize()
     end
 
     -- Legacy database migration (if CartoMapperDB contains old flat keys)
-    local isLegacy = false
-    for k, v in pairs(CartoMapperDB) do
+    -- Collect keys first: nil-ing entries while pairs() is iterating is undefined
+    local legacyKeys = {}
+    for k in pairs(CartoMapperDB) do
         if k ~= "global" and k ~= "char" and k ~= "charActive" and k ~= "v" then
-            isLegacy = true
-            CartoMapperDB.global[k] = v
-            CartoMapperDB[k] = nil
+            legacyKeys[#legacyKeys + 1] = k
         end
+    end
+    local isLegacy = #legacyKeys > 0
+    for i = 1, #legacyKeys do
+        local k = legacyKeys[i]
+        CartoMapperDB.global[k] = CartoMapperDB[k]
+        CartoMapperDB[k] = nil
     end
 
     -- Migrate old default Blue/Emerald tint to Normal style if present.
@@ -72,7 +77,14 @@ function DB.Initialize()
     if CartoMapperDB.global and CartoMapperDB.global.waypointsList then
         CartoMapperDB.char[charName] = CartoMapperDB.char[charName] or {}
         if CartoMapperDB.char[charName].waypointsList == nil then
-            CartoMapperDB.char[charName].waypointsList = CartoMapperDB.global.waypointsList
+            -- Copy the array entries so both tables don't share the same array
+            -- (each waypoint record is a table that can be shared by reference)
+            local src = CartoMapperDB.global.waypointsList
+            local dst = {}
+            for _, wp in ipairs(src) do
+                dst[#dst + 1] = wp
+            end
+            CartoMapperDB.char[charName].waypointsList = dst
         end
         CartoMapperDB.global.waypointsList = nil
     end

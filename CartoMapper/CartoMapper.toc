@@ -4,6 +4,7 @@
 ## Author: Zendevve
 ## Version: 1.0.0
 ## SavedVariables: CartoMapperDB
+## OptionalDeps: LibBabble-Zone-3.0
 
 DB.lua
 CartoMapper.lua
