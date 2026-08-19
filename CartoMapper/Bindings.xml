@@ -1,12 +1,26 @@
 <Bindings>
 	<Binding name="CARTOMAPPER_TOGGLE_CONFIG" header="CARTOMAPPER">
-		if CartoMapperConfigFrame then
-			if CartoMapperConfigFrame:IsShown() then
-				CartoMapperConfigFrame:Hide()
-			else
-				CartoMapperConfigFrame:Show()
-				CartoMapperConfigFrame:UpdateAllValues()
+		if CartoMapper and CartoMapper.ToggleConfigFrame then
+			CartoMapper.ToggleConfigFrame()
+		end
+	</Binding>
+	<Binding name="CARTOMAPPER_WAYPOINT_HERE">
+		if CartoMapper and CartoMapper.modules and CartoMapper.modules["waypoints"] and CartoMapper.modules["waypoints"].WayBack then
+			CartoMapper.modules["waypoints"].WayBack()
+		end
+	</Binding>
+	<Binding name="CARTOMAPPER_CLOSEST_WAYPOINT">
+		if CartoMapper and CartoMapper.modules and CartoMapper.modules["waypoints"] then
+			local closest = CartoMapper.modules["waypoints"].GetClosest and CartoMapper.modules["waypoints"].GetClosest()
+			if closest and CartoMapper.modules["waypoints"].SetActive then
+				CartoMapper.modules["waypoints"].SetActive(closest)
+				DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00[CartoMapper] Active waypoint set to closest: " .. (closest.desc or string.format("%.1f, %.1f", closest.x, closest.y)) .. "|r")
 			end
+		end
+	</Binding>
+	<Binding name="CARTOMAPPER_CLEAR_WAYPOINTS">
+		if CartoMapper and CartoMapper.modules and CartoMapper.modules["waypoints"] and CartoMapper.modules["waypoints"].ClearAll then
+			CartoMapper.modules["waypoints"].ClearAll()
 		end
 	</Binding>
 </Bindings>

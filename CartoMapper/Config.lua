@@ -148,7 +148,7 @@ function CartoMapper.CreateConfigFrame()
     end)
 
     -- List of tabs
-    local tabNames = { "General", "Map Window", "Zoom / Pan", "Fog Clear", "POIs", "Battlefield", "Group Icons" }
+    local tabNames = { "General", "Map Window", "Zoom / Pan", "Fog Clear", "POIs", "Battlefield", "Group Icons", "Waypoints" }
     local tabPanels = {}
 
     -- Function to switch tabs
@@ -387,29 +387,6 @@ function CartoMapper.CreateConfigFrame()
     CreateCheckbox(panelGen, "Show Coordinates", "coords", "Show cursor and player coordinates at the bottom of the map.", 15, -165, false)
     CreateCheckbox(panelGen, "Show Player Speed & ETA", "coordsSpeed", "Append running speed (yd/s) to coordinates, plus ETA when a waypoint is active.", 15, -195, false)
     CreateSlider(panelGen, "Coordinates Accuracy", "coordsAccuracy", 0, 2, 1, "%.0f", "Sets the number of decimal places for map coordinates.", 15, -225, false)
-
-    CreateCheckbox(panelGen, "Enable Waypoints System", "waypoints", "Enables Ctrl+Left Click to set waypoints and displays an on-screen navigation arrow.", 15, -285, false)
-    CreateCheckbox(panelGen, "Show Time-to-Arrival (ETA)", "waypointsShowETA", "Shows the estimated travel time next to the distance display on the navigation arrow.", 15, -315, false)
-    CreateCheckbox(panelGen, "Auto-Track Corpse on Death", "corpseTracker", "Automatically drops a waypoint on your corpse upon death.", 15, -345, false)
-    CreateCheckbox(panelGen, "Play Sound on Arrival", "arrivalSound", "Plays a chime sound when reaching a waypoint.", 15, -375, false)
-
-    CreateEditBox(panelGen, "Arrival Sound Path (Final Destination)", "finalArrivalSoundPath", "Sound file path to play when reaching your final destination.", 15, -405, 320)
-    CreateEditBox(panelGen, "Arrival Sound Path (Intermediate Gate)", "gateArrivalSoundPath", "Sound file path to play when reaching an intermediate portal or gate.", 15, -455, 320)
-
-    CreateSlider(panelGen, "Arrival Distance (yards)", "waypointsArrivalDist", 5, 150, 1, "%.0f", "Distance in yards at which a waypoint is considered reached and auto-cleared. Ignored while on a taxi.", 15, -515, false)
-    CreateSlider(panelGen, "Arrow Scale", "waypointsArrowScale", 0.3, 3.0, 0.1, "%.1f", "Scale of the on-screen navigation arrow HUD.", 15, -575, false)
-    CreateSlider(panelGen, "Arrow Opacity", "waypointsArrowAlpha", 0.1, 1.0, 0.05, "%.2f", "Opacity of the on-screen navigation arrow HUD.", 15, -635, false)
-
-    local clearWpBtn = CreateFrame("Button", "CartoMapperClearWaypointsButton", panelGen, "UIPanelButtonTemplate")
-    clearWpBtn:SetSize(160, 22)
-    clearWpBtn:SetPoint("TOPLEFT", panelGen, "TOPLEFT", 15, -695)
-    clearWpBtn:SetText("Clear All Waypoints")
-    clearWpBtn:SetScript("OnClick", function()
-        if CartoMapper.modules["waypoints"] and CartoMapper.modules["waypoints"].ClearAll then
-            CartoMapper.modules["waypoints"].ClearAll()
-        end
-    end)
-
     -- Tab 2: Map Window
     local panelWin = tabPanels[2]
     
@@ -538,6 +515,53 @@ function CartoMapper.CreateConfigFrame()
     -- Tab 7: Group Icons
     local panelGroups = tabPanels[7]
     CreateCheckbox(panelGroups, "Class Colored Group Icons", "groupIcons", "Displays party/raid member icons colored by class, AFK, dead, or combat state.", 15, -15, false)
+
+    -- Tab 8: Waypoints
+    local panelWaypoints = tabPanels[8]
+    CreateCheckbox(panelWaypoints, "Enable Waypoints System", "waypoints", "Enables Ctrl+Left Click to set waypoints and displays an on-screen navigation arrow HUD.", 15, -15, false)
+    CreateCheckbox(panelWaypoints, "Show Time-to-Arrival (ETA)", "waypointsShowETA", "Shows the estimated travel time next to the distance display on the navigation arrow.", 15, -45, false)
+    CreateCheckbox(panelWaypoints, "Auto-Track Corpse on Death", "corpseTracker", "Automatically drops a waypoint on your corpse upon death.", 15, -75, false)
+    CreateCheckbox(panelWaypoints, "Play Sound on Arrival", "arrivalSound", "Plays a chime sound when reaching a waypoint.", 15, -105, false)
+
+    CreateEditBox(panelWaypoints, "Arrival Sound Path (Final Destination)", "finalArrivalSoundPath", "Sound file path to play when reaching your final destination.", 15, -145, 230)
+    local testFinalSoundBtn = CreateFrame("Button", "CartoMapperTestFinalSoundButton", panelWaypoints, "UIPanelButtonTemplate")
+    testFinalSoundBtn:SetSize(90, 22)
+    testFinalSoundBtn:SetPoint("TOPLEFT", panelWaypoints, "TOPLEFT", 255, -160)
+    testFinalSoundBtn:SetText("Test Sound")
+    testFinalSoundBtn:SetScript("OnClick", function()
+        local path = DB.GetOpt("finalArrivalSoundPath")
+        if not path or path == "" then path = "Sound\\Interface\\RaidWarning.wav" end
+        if not pcall(PlaySoundFile, path) then
+            pcall(PlaySoundFile, "Sound\\Interface\\RaidWarning.wav")
+        end
+    end)
+
+    CreateEditBox(panelWaypoints, "Arrival Sound Path (Intermediate Gate)", "gateArrivalSoundPath", "Sound file path to play when reaching an intermediate portal or gate.", 15, -200, 230)
+    local testGateSoundBtn = CreateFrame("Button", "CartoMapperTestGateSoundButton", panelWaypoints, "UIPanelButtonTemplate")
+    testGateSoundBtn:SetSize(90, 22)
+    testGateSoundBtn:SetPoint("TOPLEFT", panelWaypoints, "TOPLEFT", 255, -215)
+    testGateSoundBtn:SetText("Test Sound")
+    testGateSoundBtn:SetScript("OnClick", function()
+        local path = DB.GetOpt("gateArrivalSoundPath")
+        if not path or path == "" then path = "Sound\\Interface\\LevelUp.wav" end
+        if not pcall(PlaySoundFile, path) then
+            pcall(PlaySoundFile, "Sound\\Interface\\LevelUp.wav")
+        end
+    end)
+
+    CreateSlider(panelWaypoints, "Arrival Distance (yards)", "waypointsArrivalDist", 5, 100, 1, "%.0f", "Distance in yards at which a waypoint is considered reached and auto-cleared.", 15, -270, false)
+    CreateSlider(panelWaypoints, "Arrow Scale", "waypointsArrowScale", 0.5, 3.0, 0.1, "%.1f", "Scale of the on-screen navigation arrow HUD.", 15, -330, false)
+    CreateSlider(panelWaypoints, "Arrow Opacity", "waypointsArrowAlpha", 0.1, 1.0, 0.05, "%.2f", "Opacity of the on-screen navigation arrow HUD.", 180, -330, false)
+
+    local clearWpBtn = CreateFrame("Button", "CartoMapperClearWaypointsButton", panelWaypoints, "UIPanelButtonTemplate")
+    clearWpBtn:SetSize(160, 24)
+    clearWpBtn:SetPoint("TOPLEFT", panelWaypoints, "TOPLEFT", 15, -390)
+    clearWpBtn:SetText("Clear All Waypoints")
+    clearWpBtn:SetScript("OnClick", function()
+        if CartoMapper.modules["waypoints"] and CartoMapper.modules["waypoints"].ClearAll then
+            CartoMapper.modules["waypoints"].ClearAll()
+        end
+    end)
 
     -- Global Update function
     configFrame.UpdateAllValues = function()

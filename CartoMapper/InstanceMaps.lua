@@ -114,62 +114,42 @@ if LibStub then
     end
 end
 
--- Resolve a zone name to a (continentIndex, zoneIndex) pair via the
--- GetMapContinents/GetMapZones scan. SetMapByID does not exist in 3.3.5,
--- so the data tables must be converted to SetMapZoom coordinate pairs.
-local function GetZoneCoords(zoneName)
-    local target = strlower(zoneName)
-    local continents = {GetMapContinents()}
-    for c = 1, #continents do
-        for i, z in ipairs({GetMapZones(c)}) do
-            if strlower(z) == target then
-                return c, i
-            end
-        end
-    end
-end
-
--- Process data tables sorted by localized name; entries whose zone name
--- cannot be resolved on this client are dropped from the dropdown.
 for key, idata in pairs(data) do
     local names = {}
     local name_data = {}
-    for name, zdata in pairs(idata) do
-        local locName = BZ[name]
-        local cont, zoneIndex = GetZoneCoords(locName)
-        if cont and zoneIndex then
-            table.insert(names, locName)
-            name_data[locName] = {cont, zoneIndex}
-        end
+    for name, mapID in pairs(idata) do
+        local locName = (GetMapNameByID and GetMapNameByID(mapID)) or BZ[name] or name
+        table.insert(names, locName)
+        name_data[locName] = mapID
     end
     table.sort(names)
     InstanceMaps.zone_names[key] = names
 
     local zone_data = {}
-    for k, v in ipairs(names) do
-        zone_data[k] = name_data[v]
+    for k, locName in ipairs(names) do
+        zone_data[k] = name_data[locName]
     end
     InstanceMaps.zone_data[key] = zone_data
 end
 data = nil
 
-local zoomOverride = false
-
 local function MapsterContinentButton_OnClick(button)
     UIDropDownMenu_SetSelectedID(WorldMapContinentDropDown, button:GetID())
     InstanceMaps.mapCont = button.arg1
     InstanceMaps.mapContId = button:GetID()
-    zoomOverride = true
-    SetMapZoom(0)
-    zoomOverride = nil
+    InstanceMaps.mapZone = nil
+    UIDropDownMenu_ClearAll(WorldMapZoneDropDown)
+    UIDropDownMenu_Initialize(WorldMapZoneDropDown, WorldMapZoneDropDown_Initialize)
 end
 
 local function MapsterZoneButton_OnClick(button)
     UIDropDownMenu_SetSelectedID(WorldMapZoneDropDown, button:GetID())
     InstanceMaps.mapZone = button:GetID()
-    local zonePair = InstanceMaps.zone_data[InstanceMaps.mapCont][InstanceMaps.mapZone]
-    if zonePair then
-        SetMapZoom(zonePair[1], zonePair[2])
+    if InstanceMaps.mapCont and InstanceMaps.zone_data[InstanceMaps.mapCont] then
+        local mapID = InstanceMaps.zone_data[InstanceMaps.mapCont][InstanceMaps.mapZone]
+        if mapID then
+            SetMapByID(mapID)
+        end
     end
 end
 
@@ -178,7 +158,8 @@ local function Mapster_LoadZones(zoneList)
     for i, name in ipairs(zoneList) do
         info.text = name
         info.func = MapsterZoneButton_OnClick
-        info.checked = nil
+        info.checked = (InstanceMaps.mapZone == i)
+        info.value = i
         UIDropDownMenu_AddButton(info)
     end
 end
@@ -192,49 +173,49 @@ end)
 
 -- Hook WorldMapFrame_LoadContinents to append custom options
 hooksecurefunc("WorldMapFrame_LoadContinents", function()
-    if not InstanceMaps.enabled then return end
+    if not InstanceMaps.enabled or not CartoMapper.DB.GetOpt("instanceMaps") then return end
 
     local info = UIDropDownMenu_CreateInfo()
     
     info.text = "Classic Dungeons"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "iclassic")
     info.arg1 = "iclassic"
     UIDropDownMenu_AddButton(info)
 
     info.text = "Classic Raids"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "rclassic")
     info.arg1 = "rclassic"
     UIDropDownMenu_AddButton(info)
 
     info.text = "Outland Dungeons"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "ibc")
     info.arg1 = "ibc"
     UIDropDownMenu_AddButton(info)
 
     info.text = "Outland Raids"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "rbc")
     info.arg1 = "rbc"
     UIDropDownMenu_AddButton(info)
     
     info.text = "Northrend Dungeons"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "iwrath")
     info.arg1 = "iwrath"
     UIDropDownMenu_AddButton(info)
 
     info.text = "Northrend Raids"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "rwrath")
     info.arg1 = "rwrath"
     UIDropDownMenu_AddButton(info)
 
     info.text = "Battlegrounds"
     info.func = MapsterContinentButton_OnClick
-    info.checked = nil
+    info.checked = (InstanceMaps.mapCont == "bgs")
     info.arg1 = "bgs"
     UIDropDownMenu_AddButton(info)
 end)
@@ -249,7 +230,7 @@ end)
 -- Raw hook for WorldMapZoneDropDown_Initialize
 local orig_WorldMapZoneDropDown_Initialize = WorldMapZoneDropDown_Initialize
 WorldMapZoneDropDown_Initialize = function(...)
-    if InstanceMaps.enabled and InstanceMaps.mapCont then
+    if InstanceMaps.enabled and CartoMapper.DB.GetOpt("instanceMaps") and InstanceMaps.mapCont then
         local zoneList = InstanceMaps.zone_names[InstanceMaps.mapCont]
         if zoneList then
             Mapster_LoadZones(zoneList)
@@ -261,7 +242,7 @@ end
 
 -- Hook SetMapZoom and SetMapToCurrentZone to clear instance selection when zooming out/swapping continent normally
 hooksecurefunc("SetMapZoom", function()
-    if not zoomOverride then
+    if GetCurrentMapContinent() > 0 then
         InstanceMaps.mapCont = nil
         InstanceMaps.mapContId = nil
         InstanceMaps.mapZone = nil

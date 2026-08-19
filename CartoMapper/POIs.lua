@@ -6,7 +6,8 @@ Points of Interest module (Dungeons, Flight paths, Spirit healers, Zone crossing
 local POIs = {}
 CartoMapper.modules["pois"] = POIs
 local DB = CartoMapper.DB
-
+local tinsert = table.insert
+local tremove = table.remove
 -- Owned here rather than in Config.lua - see BattleMap.lua for the same fix and reasoning.
 POIs.defaults = {
     ShowDungeonIcons = true,

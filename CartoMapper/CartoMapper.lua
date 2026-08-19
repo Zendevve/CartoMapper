@@ -52,8 +52,9 @@ local coreDefaults = {
 -- Bindings localization
 _G["BINDING_HEADER_CARTOMAPPER"] = "CartoMapper"
 _G["BINDING_NAME_CARTOMAPPER_TOGGLE_CONFIG"] = "Toggle Options Panel"
-
-
+_G["BINDING_NAME_CARTOMAPPER_WAYPOINT_HERE"] = "Bookmark Current Location"
+_G["BINDING_NAME_CARTOMAPPER_CLOSEST_WAYPOINT"] = "Target Closest Waypoint"
+_G["BINDING_NAME_CARTOMAPPER_CLEAR_WAYPOINTS"] = "Clear All Waypoints"
 local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cff00ffb0[CartoMapper]|r: " .. msg)
 end
@@ -234,23 +235,32 @@ end
 
 -- Slash Command Handler
 local function SlashHandler(msg)
-    local cmd, arg = string.split(" ", string.lower(msg or ""))
-    cmd = cmd or ""
-    
-    if cmd == "toggle" and arg then
+    msg = msg and strtrim(msg) or ""
+    local cmd, arg = strsplit(" ", msg, 2)
+    cmd = strlower(cmd or "")
+    arg = arg and strtrim(strlower(arg)) or nil
+
+    if cmd == "" or cmd == "config" or cmd == "options" or cmd == "gui" or cmd == "opt" or cmd == "menu" then
+        CartoMapper.ToggleConfigFrame()
+    elseif cmd == "toggle" then
+        if not arg or arg == "" then
+            Print("Usage: /cm toggle <option>")
+            DEFAULT_CHAT_FRAME:AddMessage("  Available options: zoom, coords, coordsSpeed, battleMap, groupIcons, fogClear, pois, flightMasters, transportRoutes, borderless, minimapButton, followPlayer, zoneLevels, rememberZoom, autoChangeZones, instanceMaps")
+            return
+        end
+
         local targetKey = nil
         for k in pairs(coreDefaults) do
-            if string.lower(k) == arg then
+            if strlower(k) == arg then
                 targetKey = k
                 break
             end
         end
-        -- check modules defaults too
         if not targetKey then
             for name, m in pairs(CartoMapper.modules) do
                 if m.defaults then
                     for k in pairs(m.defaults) do
-                        if string.lower(k) == arg then
+                        if strlower(k) == arg then
                             targetKey = k
                             break
                         end
@@ -259,34 +269,69 @@ local function SlashHandler(msg)
                 if targetKey then break end
             end
         end
-        
+
         if targetKey then
             local currentVal = CartoMapper.DB.GetOpt(targetKey)
-            CartoMapper.DB.SetOpt(targetKey, not currentVal)
-            
+            local newVal = not currentVal
+            CartoMapper.DB.SetOpt(targetKey, newVal)
+
             if CartoMapperConfigFrame and CartoMapperConfigFrame:IsShown() then
                 CartoMapperConfigFrame:UpdateAllValues()
             end
-            
-            -- Apply toggle live if stateless/liveToggle
+
             local modName = targetKey
             if CartoMapper.modules[modName] then
-                CartoMapper.SetModuleState(modName, not currentVal)
+                CartoMapper.SetModuleState(modName, newVal)
             elseif modName == "minimapButton" then
                 CartoMapper.UpdateMinimapButtonVisibility()
             end
-            
-            Print(targetKey .. " is now " .. (CartoMapper.DB.GetOpt(targetKey) and "|cff00ff00Enabled|r" or "|cffff0000Disabled|r") .. ".")
+
+            Print(targetKey .. " is now " .. (newVal and "|cff00ff00Enabled|r" or "|cffff0000Disabled|r") .. ".")
         else
-            Print("Unknown toggle option: " .. arg)
+            Print("Unknown toggle option: |cffffd700" .. arg .. "|r")
+            DEFAULT_CHAT_FRAME:AddMessage("  Available options: zoom, coords, coordsSpeed, battleMap, groupIcons, fogClear, pois, flightMasters, transportRoutes, borderless, minimapButton, followPlayer, zoneLevels, rememberZoom, autoChangeZones, instanceMaps")
         end
     elseif cmd == "status" then
-        Print("Current Settings:")
+        Print("Current Module Status:")
         for k, v in pairs(coreDefaults) do
             if type(v) == "boolean" then
-                DEFAULT_CHAT_FRAME:AddMessage("  " .. k .. ": " .. (CartoMapper.DB.GetOpt(k) and "|cff00ff00On|r" or "|cffff0000Off|r"))
+                local state = CartoMapper.DB.GetOpt(k)
+                DEFAULT_CHAT_FRAME:AddMessage("  " .. k .. ": " .. (state and "|cff00ff00On|r" or "|cffff0000Off|r"))
             end
         end
+        for name, m in pairs(CartoMapper.modules) do
+            if m.defaults then
+                for k, v in pairs(m.defaults) do
+                    if type(v) == "boolean" and coreDefaults[k] == nil then
+                        local state = CartoMapper.DB.GetOpt(k)
+                        DEFAULT_CHAT_FRAME:AddMessage("  " .. k .. ": " .. (state and "|cff00ff00On|r" or "|cffff0000Off|r"))
+                    end
+                end
+            end
+        end
+    elseif cmd == "reset" then
+        CartoMapper.DB.Reset()
+        if CartoMapperConfigFrame and CartoMapperConfigFrame:IsShown() then
+            CartoMapperConfigFrame:UpdateAllValues()
+        end
+        for name, module in pairs(CartoMapper.modules) do
+            if module.liveToggle then
+                CartoMapper.SetModuleState(name, CartoMapper.DB.GetOpt(name))
+            end
+        end
+        Print("All settings have been reset to defaults.")
+    elseif cmd == "help" then
+        Print("Slash Commands:")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/cm|r or |cff00ffb0/cartomapper|r - Toggle options panel")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/cm toggle <option>|r - Toggle a specific feature")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/cm status|r - Print status of all modules")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/cm reset|r - Reset all settings to defaults")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/way [x] [y] [desc]|r - Add waypoint at current zone coordinates")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/way [zone] [x] [y] [desc]|r - Add waypoint in target zone")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/wayback|r or |cff00ffb0/wayb|r - Bookmark current location")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/cway|r - Target closest waypoint")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cff00ffb0/way clear|r - Clear all active waypoints")
+    else
         CartoMapper.ToggleConfigFrame()
     end
 end
@@ -305,32 +350,3 @@ end
 SLASH_CARTOMAPPER1 = "/cartomapper"
 SLASH_CARTOMAPPER2 = "/cm"
 SlashCmdList["CARTOMAPPER"] = SlashHandler
-
--- Support reminder printed on map opening (rate-limited to once every 15 minutes)
-local lastDonateMessageTime = 0
-
-local function InstallDonateHook()
-    if not WorldMapFrame then return end
-    WorldMapFrame:HookScript("OnShow", function()
-        local now = GetTime()
-        if now - lastDonateMessageTime > 900 then -- 900 seconds = 15 minutes
-            lastDonateMessageTime = now
-            DEFAULT_CHAT_FRAME:AddMessage("|cff00ffb0[CartoMapper]|r: Like this addon? Support development at |cffffd700buymeacoffee.com/zendevve|r ☕")
-        end
-    end)
-end
-
-if WorldMapFrame then
-    InstallDonateHook()
-else
-    -- WorldMapFrame may not exist yet at ADDON_LOADED time (Blizzard_WorldMap loads
-    -- lazily). Wait for it before installing the OnShow hook.
-    local donateHookFrame = CreateFrame("Frame")
-    donateHookFrame:RegisterEvent("ADDON_LOADED")
-    donateHookFrame:SetScript("OnEvent", function(self, event, addon)
-        if addon == "Blizzard_WorldMap" then
-            self:UnregisterEvent("ADDON_LOADED")
-            InstallDonateHook()
-        end
-    end)
-end

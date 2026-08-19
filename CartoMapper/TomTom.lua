@@ -73,11 +73,13 @@ function Shim:SetCustomWaypoint(cont, zoneId, x, y, callbacks)
 end
 
 function Shim:SetCustomMFWaypoint(areaId, floor, x, y, opts)
-    -- MF (multi-floor) variants pass x/y as 0..1 fractions; convert to 0..100
-    -- percent to match CartoMapper's POI-scale coordinates.
     local pct = (opts and opts["percent"] ~= false) ~= false
     local px = pct and (x * 100) or x
     local py = pct and (y * 100) or y
+    local zoneName = (GetMapNameByID and GetMapNameByID(areaId))
+    if zoneName then
+        return AddWaypointInternal(zoneName, px, py, opts and opts.title or nil, opts)
+    end
     return self:SetCustomWaypoint(nil, areaId, px, py, opts)
 end
 
@@ -98,15 +100,62 @@ function Shim:SetCrazyArrow(handle, dist, title)
     if not rec then return end
     rec.customTitle = title
     rec.radius = dist
-    -- CartoMapper doesn't yet expose a "crazy arrow" analog (radius-based HUD
-    -- pulsing).  Surface the values via the desc so the HUD will at least
-    -- surface them as the waypoint label until a richer analog is added.
     if rec.wp then
         rec.wp.desc = title or rec.wp.desc
-        if dist and rec.wp then
+        if dist then
             rec.wp._crazyDist = dist
         end
+        local waypoints = CartoMapper.modules["waypoints"]
+        if waypoints and waypoints.SetActive then
+            waypoints.SetActive(rec.wp)
+        end
     end
+end
+
+function Shim:PointToWaypoint(handle)
+    if not handle then return end
+    local rec = Shim._handles[handle]
+    if rec and rec.wp then
+        local waypoints = CartoMapper.modules["waypoints"]
+        if waypoints and waypoints.SetActive then
+            waypoints.SetActive(rec.wp)
+        end
+    end
+end
+
+function Shim:IsValidWaypoint(handle)
+    return not not (handle and Shim._handles[handle])
+end
+
+function Shim:GetWaypointInfo(handle)
+    if not handle or not Shim._handles[handle] then return nil end
+    local rec = Shim._handles[handle]
+    return rec.wp, rec.uid, rec.radius, rec.customTitle
+end
+
+function Shim:GetClosestWaypoint()
+    local waypoints = CartoMapper.modules["waypoints"]
+    if waypoints and waypoints.GetClosest then
+        return waypoints.GetClosest()
+    end
+    return nil
+end
+
+function Shim:GetWaypointsByZone(cont, zoneId)
+    local zoneName = ResolveZone(cont, zoneId)
+    local waypoints = CartoMapper.modules["waypoints"]
+    if waypoints and waypoints.GetWaypointsByZone and zoneName then
+        return waypoints.GetWaypointsByZone(zoneName)
+    end
+    return {}
+end
+
+function Shim:GetAllWaypoints()
+    local waypoints = CartoMapper.modules["waypoints"]
+    if waypoints and waypoints.GetAll then
+        return waypoints.GetAll()
+    end
+    return {}
 end
 
 function Shim:ClearAllWaypoints(_persistent)
@@ -117,12 +166,9 @@ function Shim:ClearAllWaypoints(_persistent)
     wipe(Shim._handles)
 end
 
-function Shim:DetectWaypoints() end -- no-op: CartoMapper shows all waypoints already
+function Shim:DetectWaypoints() end
 
--- Publish the global TomTom object so other addons calling
--- `TomTom:AddZWaypoint(...)` get our shim instead of erroring.
--- Only publish if no real TomTom is loaded — we never want to override
--- a user's actual TomTom installation (it does much more than this shim).
+-- Publish the global TomTom object so other addons calling TomTom APIs work seamlessly.
 if not _G["TomTom"] or type(_G["TomTom"]) ~= "table" or _G["TomTom"].AddZWaypoint == nil then
     _G["TomTom"] = Shim
 end

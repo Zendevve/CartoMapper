@@ -32,29 +32,26 @@ local function UpdateUnitIcon(tex, unit)
         tex:SetTexture(normalTexture)
     end
 
-    -- Visual states (combat red flashing, dead grey flashing, AFK/inactive purple, class colored otherwise)
+    -- Visual states: dead (dimmed dark grey), combat (pulsing bright red), AFK/inactive (purple), normal (class colored)
     local classColor = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[classFileName]) or RAID_CLASS_COLORS[classFileName]
-    if (GetTime() % 1 < 0.5) then
-        if UnitAffectingCombat(unit) then
-            tex:SetVertexColor(0.8, 0, 0) -- red flashing
-        elseif UnitIsDeadOrGhost(unit) then
-            tex:SetVertexColor(0.2, 0.2, 0.2) -- dark grey flashing
-        elseif PlayerIsPVPInactive and PlayerIsPVPInactive(unit) then
-            tex:SetVertexColor(0.5, 0.2, 0.8) -- purple flashing
-        elseif classColor then
-            tex:SetVertexColor(classColor.r, classColor.g, classColor.b)
-        end
+    if UnitIsDeadOrGhost(unit) then
+        tex:SetVertexColor(0.35, 0.35, 0.35)
+    elseif UnitAffectingCombat(unit) then
+        local pulse = 0.5 + 0.5 * math.sin(GetTime() * 6)
+        tex:SetVertexColor(0.5 + 0.5 * pulse, 0.1 * (1 - pulse), 0.1 * (1 - pulse))
+    elseif PlayerIsPVPInactive and PlayerIsPVPInactive(unit) then
+        tex:SetVertexColor(0.6, 0.2, 0.8)
     elseif classColor then
         tex:SetVertexColor(classColor.r, classColor.g, classColor.b)
     else
-        tex:SetVertexColor(0.8, 0.8, 0.8)
+        tex:SetVertexColor(0.85, 0.85, 0.85)
     end
 end
 
 local function OnUpdate(self, elapsed)
-    self.elapsed = (self.elapsed or 0.5) - elapsed
+    self.elapsed = (self.elapsed or 0.1) - elapsed
     if self.elapsed <= 0 then
-        self.elapsed = 0.5
+        self.elapsed = 0.1
         UpdateUnitIcon(self.icon, self.unit)
     end
 end

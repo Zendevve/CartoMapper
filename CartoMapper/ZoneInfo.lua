@@ -185,17 +185,33 @@ end)
 
 -- Hook WorldMapFrameAreaLabel to append zone level ranges and fishing skill levels
 local updatingAreaLabel = false
-if WorldMapFrameAreaLabel then
-    hooksecurefunc(WorldMapFrameAreaLabel, "SetText", function(self, text)
-        if updatingAreaLabel then return end
-        if not text or text == "" then return end
-        if not CartoMapper.DB.GetOpt("zoneLevels") then return end
-        
-        local formatted = CartoMapper.GetFormattedZoneLevelText(text)
-        if formatted and formatted ~= text then
-            updatingAreaLabel = true
-            self:SetText(formatted)
-            updatingAreaLabel = false
+local function HookAreaLabel()
+    if ZoneInfo.hookedAreaLabel then return end
+    if WorldMapFrameAreaLabel then
+        hooksecurefunc(WorldMapFrameAreaLabel, "SetText", function(self, text)
+            if updatingAreaLabel then return end
+            if not text or text == "" then return end
+            if not CartoMapper.DB.GetOpt("zoneLevels") then return end
+            
+            local formatted = CartoMapper.GetFormattedZoneLevelText(text)
+            if formatted and formatted ~= text then
+                updatingAreaLabel = true
+                self:SetText(formatted)
+                updatingAreaLabel = false
+            end
+        end)
+        ZoneInfo.hookedAreaLabel = true
+    end
+end
+
+HookAreaLabel()
+if not ZoneInfo.hookedAreaLabel then
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("ADDON_LOADED")
+    f:SetScript("OnEvent", function(self, event, addon)
+        if WorldMapFrameAreaLabel then
+            HookAreaLabel()
+            self:UnregisterEvent("ADDON_LOADED")
         end
     end)
 end

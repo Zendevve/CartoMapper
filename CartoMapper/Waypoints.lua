@@ -27,40 +27,112 @@ local pinPool = {}
 local arrowFrame = nil
 local zoneMapList = {}
 
--- Yards per 0..1 map coordinate unit. Matches the 4.575 constant used by the
--- speedometer in Coords.lua (as documented in refs/Carbonite/NxMap.lua:4368-4375).
-local YARDS_PER_UNIT = 4.575
+-- Zone Dimensions (Width, Height in Yards)
+-- Accurate yard measurements for WotLK zone projections
+local zoneDimensions = {
+    -- Eastern Kingdoms
+    ["Alterac Mountains"] = { 2800, 1866 },
+    ["Arathi Highlands"] = { 3866, 2577 },
+    ["Badlands"] = { 2833, 1888 },
+    ["Blasted Lands"] = { 3533, 2355 },
+    ["Burning Steppes"] = { 3466, 2311 },
+    ["Deadwind Pass"] = { 2400, 1600 },
+    ["Dun Morogh"] = { 4666, 3111 },
+    ["Duskwood"] = { 3266, 2177 },
+    ["Eastern Plaguelands"] = { 4333, 2888 },
+    ["Elwynn Forest"] = { 3333, 2222 },
+    ["Eversong Woods"] = { 3733, 2488 },
+    ["Ghostlands"] = { 3200, 2133 },
+    ["Hillsbrad Foothills"] = { 3733, 2488 },
+    ["Ironforge"] = { 1000, 666 },
+    ["Isle of Quel'Danas"] = { 2266, 1511 },
+    ["Loch Modan"] = { 3200, 2133 },
+    ["Redridge Mountains"] = { 2666, 1777 },
+    ["Searing Gorge"] = { 2600, 1733 },
+    ["Silvermoon City"] = { 1133, 755 },
+    ["Silverpine Forest"] = { 4000, 2666 },
+    ["Stormwind City"] = { 1733, 1155 },
+    ["Stranglethorn Vale"] = { 6533, 4355 },
+    ["Swamp of Sorrows"] = { 2666, 1777 },
+    ["The Hinterlands"] = { 4666, 3111 },
+    ["Tirisfal Glades"] = { 4133, 2755 },
+    ["Undercity"] = { 1066, 711 },
+    ["Western Plaguelands"] = { 4400, 2933 },
+    ["Westfall"] = { 3600, 2400 },
+    ["Wetlands"] = { 4800, 3200 },
 
--- Approximate zone sizes in yards (fallback defaults)
-local zoneWidth = 2000
-local zoneHeight = 1333
+    -- Kalimdor
+    ["Ashenvale"] = { 6133, 4088 },
+    ["Azshara"] = { 5066, 3377 },
+    ["Azuremyst Isle"] = { 3600, 2400 },
+    ["Bloodmyst Isle"] = { 3466, 2311 },
+    ["Darkshore"] = { 6400, 4266 },
+    ["Darnassus"] = { 1133, 755 },
+    ["Desolace"] = { 4933, 3288 },
+    ["Durotar"] = { 4666, 3111 },
+    ["Dustwallow Marsh"] = { 4933, 3288 },
+    ["Felwood"] = { 5466, 3644 },
+    ["Feralas"] = { 6533, 4355 },
+    ["Moonglade"] = { 2466, 1644 },
+    ["Mulgore"] = { 4933, 3288 },
+    ["Orgrimmar"] = { 1666, 1111 },
+    ["Silithus"] = { 3866, 2577 },
+    ["Stonetalon Mountains"] = { 4800, 3200 },
+    ["Tanaris"] = { 6800, 4533 },
+    ["Teldrassil"] = { 4666, 3111 },
+    ["The Barrens"] = { 8800, 5866 },
+    ["The Exodar"] = { 1066, 711 },
+    ["Thousand Needles"] = { 5333, 3555 },
+    ["Thunder Bluff"] = { 1266, 844 },
+    ["Un'Goro Crater"] = { 4266, 2844 },
+    ["Winterspring"] = { 6400, 4266 },
 
--- Aspect ratio (width/height) of the currently displayed zone. When the map is
--- open this reflects the zone texture's real proportions so the yard math stays
--- geometrically consistent; falls back to the default zone size ratio when the
--- map is unavailable.
-local function GetZoneAspect()
-    local w = WorldMapDetailFrame and WorldMapDetailFrame:GetWidth()
-    local h = WorldMapDetailFrame and WorldMapDetailFrame:GetHeight()
-    if w and h and w > 0 and h > 0 then
-        return w / h
+    -- Outland
+    ["Blade's Edge Mountains"] = { 5733, 3822 },
+    ["Hellfire Peninsula"] = { 5200, 3466 },
+    ["Nagrand"] = { 5466, 3644 },
+    ["Netherstorm"] = { 5866, 3911 },
+    ["Shadowmoon Valley"] = { 5333, 3555 },
+    ["Shattrath City"] = { 1333, 888 },
+    ["Terokkar Forest"] = { 5333, 3555 },
+    ["Zangarmarsh"] = { 5333, 3555 },
+
+    -- Northrend
+    ["Borean Tundra"] = { 5866, 3911 },
+    ["Crystalsong Forest"] = { 3066, 2044 },
+    ["Dalaran"] = { 866, 577 },
+    ["Dragonblight"] = { 5866, 3911 },
+    ["Grizzly Hills"] = { 5600, 3733 },
+    ["Howling Fjord"] = { 5866, 3911 },
+    ["Icecrown"] = { 6400, 4266 },
+    ["Sholazar Basin"] = { 4800, 3200 },
+    ["The Storm Peaks"] = { 6666, 4444 },
+    ["Wintergrasp"] = { 3600, 2400 },
+    ["Zul'Drak"] = { 5200, 3466 },
+}
+
+local function GetZoneDimensions(zoneName)
+    if zoneName and zoneDimensions[zoneName] then
+        return zoneDimensions[zoneName][1], zoneDimensions[zoneName][2]
     end
-    return zoneWidth / zoneHeight
+    return 3000, 2000
 end
 
--- Yard deltas between two map points (x is east, y is north in map space)
-local function GetYardVectors(x1, y1, x2, y2)
-    local aspect = GetZoneAspect()
-    local dx = (x2 - x1) * YARDS_PER_UNIT
-    local dy = (y1 - y2) * YARDS_PER_UNIT * aspect
+local function GetYardVectors(x1, y1, x2, y2, zoneName)
+    local zw, zh = GetZoneDimensions(zoneName)
+    local dx = (x2 - x1) * zw
+    local dy = (y1 - y2) * zh
     return dx, dy
 end
 
-local function GetDistanceInYards(x1, y1, x2, y2)
-    local dx, dy = GetYardVectors(x1, y1, x2, y2)
-    return math.sqrt(dx*dx + dy*dy)
+local function GetDistanceInYards(x1, y1, x2, y2, zoneName)
+    local dx, dy = GetYardVectors(x1, y1, x2, y2, zoneName)
+    return math.sqrt(dx * dx + dy * dy)
 end
 
+Waypoints.GetDistanceInYards = GetDistanceInYards
+Waypoints.GetYardVectors = GetYardVectors
+Waypoints.GetZoneDimensions = GetZoneDimensions
 -- Absolute Zone Transitions and Cities Portal Database
 local zoneTransitions = {
     -- Eastern Kingdoms:
@@ -569,52 +641,33 @@ local function Arrow_OnUpdate(self, elapsed)
         smoothed_speed = 0
     end
     
-    -- Running velocity filter (calculate speed based on actual coordinates displacement)
-    if last_px and last_py then
-        local moveDist = GetDistanceInYards(last_px, last_py, px, py)
-        local dt = lastUpdate
-        if dt > 0 then
-            -- Avoid speed spikes from teleports, zoning, or jumps (threshold 100 yards)
-            if moveDist < 100 then
-                local instant_speed = moveDist / dt
-                -- Running filter: 0.85 old + 0.15 new
-                smoothed_speed = 0.85 * smoothed_speed + 0.15 * instant_speed
-            else
-                smoothed_speed = 0
-            end
-        end
+    local currentSpeed = GetUnitSpeed("player") or 0
+    if currentSpeed > 0 then
+        smoothed_speed = 0.8 * smoothed_speed + 0.2 * currentSpeed
     else
         smoothed_speed = 0
     end
     last_px, last_py = px, py
     
-    local dist = GetDistanceInYards(px, py, wp.x / 100, wp.y / 100)
+    local dist = GetDistanceInYards(px, py, wp.x / 100, wp.y / 100, wp.zone)
     
     -- Check if reached (within configurable arrival distance)
     -- Skip auto-clear if player is on a taxi/flight path
     local arrivalDist = CartoMapper.DB.GetOpt("waypointsArrivalDist") or 15
-    if dist < arrivalDist and not UnitOnTaxi("player") then
+    if dist <= arrivalDist and not UnitOnTaxi("player") then
         if wp.isCorpse and not UnitIsGhost("player") then
-            -- Skip clearing it since they haven't released their spirit (are not a ghost) yet
+            -- Skip clearing corpse marker if player has not released spirit yet
         else
             lastUpdate = 0
             if CartoMapper.DB.GetOpt("arrivalSound") then
-                if wp.isGate then
-                    local gateSound = CartoMapper.DB.GetOpt("gateArrivalSoundPath")
-                    if not gateSound or gateSound == "" then gateSound = "Sound\\Interface\\LevelUp.wav" end
-                    if not pcall(PlaySoundFile, gateSound) then
-                        pcall(PlaySoundFile, "Sound\\Interface\\LevelUp.wav")
-                    end
-                else
-                    local finalSound = CartoMapper.DB.GetOpt("finalArrivalSoundPath")
-                    if not finalSound or finalSound == "" then finalSound = "Sound\\Interface\\RaidWarning.wav" end
-                    if not pcall(PlaySoundFile, finalSound) then
-                        pcall(PlaySoundFile, "Sound\\Interface\\RaidWarning.wav")
-                    end
+                local soundPath = wp.isGate and CartoMapper.DB.GetOpt("gateArrivalSoundPath") or CartoMapper.DB.GetOpt("finalArrivalSoundPath")
+                if not soundPath or soundPath == "" then
+                    soundPath = wp.isGate and "Sound\\Interface\\LevelUp.wav" or "Sound\\Interface\\RaidWarning.wav"
                 end
+                pcall(PlaySoundFile, soundPath)
             end
             UIErrorsFrame:AddMessage("Waypoint Reached!", 0.1, 1.0, 0.1, 1.0, 5)
-            print("|cff00ff00[CartoMapper] Reached Waypoint: " .. (wp.desc or string.format("%.1f, %.1f", wp.x, wp.y)) .. "|r")
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00[CartoMapper] Reached Waypoint: " .. (wp.desc or string.format("%.1f, %.1f", wp.x, wp.y)) .. "|r")
             Waypoints.Remove(wp)
             return
         end
@@ -624,12 +677,10 @@ local function Arrow_OnUpdate(self, elapsed)
     
     -- Calculate yaw rotation using corrected aspect ratio vectors
     local target_x, target_y = wp.x / 100, wp.y / 100
-    local dx, dy = GetYardVectors(px, py, target_x, target_y)
-    
+    local dx, dy = GetYardVectors(px, py, target_x, target_y, wp.zone)
     local targetAngle = math.atan2(dx, dy)
     local facing = GetPlayerFacing() or 0
     local rotation = -(targetAngle + facing)
-    
     self.arrowTex:SetRotation(rotation)
     
     -- Calculate relative angle difference (-pi to pi)
@@ -673,12 +724,12 @@ local function Arrow_OnUpdate(self, elapsed)
     
     -- Format distance and ETA
     local etaText = ""
-    -- Only show ETA if we have positive speed (min threshold 0.5 yards/s)
-    if CartoMapper.DB.GetOpt("waypointsShowETA") and smoothed_speed > 0.5 then
-        local eta = dist / smoothed_speed
+    local speedForETA = (smoothed_speed > 0.5) and smoothed_speed or currentSpeed
+    if CartoMapper.DB.GetOpt("waypointsShowETA") and speedForETA > 0.5 then
+        local eta = math.floor(dist / speedForETA)
         if eta > 3600 then
             etaText = string.format(" (%d:%02d:%02d)", eta / 3600, (eta % 3600) / 60, eta % 60)
-        else
+        elseif eta >= 0 then
             etaText = string.format(" (%d:%02d)", eta / 60, eta % 60)
         end
     end
@@ -708,7 +759,7 @@ local function SetClosestWaypoint()
     
     for _, wp in ipairs(activeWaypoints) do
         if wp.zone == currentZoneName then
-            local dist = GetDistanceInYards(px, py, wp.x / 100, wp.y / 100)
+            local dist = GetDistanceInYards(px, py, wp.x / 100, wp.y / 100, wp.zone)
             if dist < minDistance then
                 minDistance = dist
                 closestWp = wp
@@ -1069,8 +1120,8 @@ function Waypoints.HandleSlashCommand(msg)
         return
     end
     
-    msg = msg:trim()
-    if string.lower(msg) == "clear" then
+    msg = strtrim(msg)
+    if strlower(msg) == "clear" then
         Waypoints.ClearAll()
         return
     end
@@ -1081,16 +1132,15 @@ function Waypoints.HandleSlashCommand(msg)
         return
     end
     
-    local zoneNamePart = string.sub(msg, 1, startIdx - 1):trim()
-    local descPart = string.sub(msg, endIdx + 1):trim()
+    local zoneNamePart = strtrim(string.sub(msg, 1, startIdx - 1))
+    local descPart = strtrim(string.sub(msg, endIdx + 1))
     local x = tonumber(xStr)
     local y = tonumber(yStr)
     
-    if x < 0 or x > 100 or y < 0 or y > 100 then
-        print("|cffff0000[CartoMapper] Coordinate coordinates must be between 0 and 100!|r")
+    if not x or not y or x < 0 or x > 100 or y < 0 or y > 100 then
+        print("|cffff0000[CartoMapper] Coordinate numbers must be between 0 and 100!|r")
         return
     end
-    
     local targetZone = nil
     if zoneNamePart ~= "" then
         local zoneInfo = GetZoneInfoByName(zoneNamePart)
@@ -1218,7 +1268,7 @@ function Waypoints.Add(wp, skipActivate)
         local px, py = GetPlayerMapPosition("player")
         if px and px > 0 and py > 0 and #splitList > 1 and playerZoneName == splitList[1].zone then
             local firstGate = splitList[1]
-            local distToGate = GetDistanceInYards(px, py, firstGate.x / 100, firstGate.y / 100)
+            local distToGate = GetDistanceInYards(px, py, firstGate.x / 100, firstGate.y / 100, firstGate.zone)
             local arrivalDist = CartoMapper.DB.GetOpt("waypointsArrivalDist") or 15
             if distToGate < (arrivalDist + 20) then
                 table.remove(splitList, 1)
@@ -1233,8 +1283,8 @@ function Waypoints.Add(wp, skipActivate)
             local p3 = splitList[idx+1]
             
             if p1.zone == p2.zone and p2.zone == p3.zone then
-                local dx1, dy1 = GetYardVectors(p1.x / 100, p1.y / 100, p2.x / 100, p2.y / 100)
-                local dx2, dy2 = GetYardVectors(p2.x / 100, p2.y / 100, p3.x / 100, p3.y / 100)
+                local dx1, dy1 = GetYardVectors(p1.x / 100, p1.y / 100, p2.x / 100, p2.y / 100, p1.zone)
+                local dx2, dy2 = GetYardVectors(p2.x / 100, p2.y / 100, p3.x / 100, p3.y / 100, p2.zone)
                 
                 local angle1 = math.atan2(dx1, dy1)
                 local angle2 = math.atan2(dx2, dy2)
@@ -1441,7 +1491,7 @@ end
 local origSetItemRef = SetItemRef
 function SetItemRef(link, text, button, chatFrame)
     if type(link) == "string" and link:sub(1, 5) == "cmway" then
-        local _, xStr, yStr = string.split(":", link)
+        local _, xStr, yStr = strsplit(":", link)
         local x = tonumber(xStr)
         local y = tonumber(yStr)
         if x and y then
@@ -1498,4 +1548,25 @@ if WorldMapFrame then
             end
         end
     end)
+end
+
+-- Public API extensions
+function Waypoints.GetAll()
+    return activeWaypoints
+end
+
+function Waypoints.GetClosest()
+    return SetClosestWaypoint()
+end
+
+function Waypoints.GetWaypointsByZone(zoneName)
+    if not zoneName then return {} end
+    local list = {}
+    local targetLower = strlower(zoneName)
+    for _, wp in ipairs(activeWaypoints) do
+        if wp.zone and strlower(wp.zone) == targetLower then
+            table.insert(list, wp)
+        end
+    end
+    return list
 end

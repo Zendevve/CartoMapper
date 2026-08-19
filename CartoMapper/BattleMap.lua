@@ -28,24 +28,24 @@ local function ApplyBattleMapSettings()
     
     local state = DB.GetOpt("battleMap")
     
-    -- Toggle default elements visibility
+    -- Toggle default border/corner chrome visibility
     if state then
-        BattlefieldMinimapCorner:Hide()
-        BattlefieldMinimapBackground:Hide()
-        BattlefieldMinimapCloseButton:Hide()
-        BattlefieldMinimapTab:Hide()
+        if BattlefieldMinimapCorner then BattlefieldMinimapCorner:Hide() end
+        if BattlefieldMinimapBackground then BattlefieldMinimapBackground:Hide() end
+        if BattlefieldMinimapCloseButton then BattlefieldMinimapCloseButton:Hide() end
+        if BattlefieldMinimapTab then BattlefieldMinimapTab:Hide() end
     else
-        BattlefieldMinimapCorner:Show()
-        BattlefieldMinimapBackground:Show()
-        BattlefieldMinimapCloseButton:Show()
-        BattlefieldMinimapTab:Show()
+        if BattlefieldMinimapCorner then BattlefieldMinimapCorner:Show() end
+        if BattlefieldMinimapBackground then BattlefieldMinimapBackground:Show() end
+        if BattlefieldMinimapCloseButton then BattlefieldMinimapCloseButton:Show() end
+        if BattlefieldMinimapTab then BattlefieldMinimapTab:Show() end
     end
 
-    -- Hide/show default tile textures
+    -- Ensure terrain tiles 1..12 are always shown so the map is visible
     for i = 1, 12 do
         local tex = _G["BattlefieldMinimap" .. i]
         if tex then
-            if state then tex:Hide() else tex:Show() end
+            tex:Show()
         end
     end
 
@@ -105,7 +105,6 @@ local function ApplyBattleMapSettings()
     local pSize = DB.GetOpt("battlePlayerArrowSize") or 12
     local gSize = DB.GetOpt("battleGroupIconSize") or 12
     
-    -- Scale factor relative to default size
     local arrowScale = pSize / 16
     local groupScale = gSize / 16
 
@@ -129,14 +128,10 @@ local function SetupMap()
 
     ApplyBattleMapSettings()
 
-    -- Hook BattlefieldMinimap_Update to keep textures hidden and maintain pin scales
+    -- Hook BattlefieldMinimap_Update to maintain settings and pin scales
     if not BattleMap.hookedUpdate then
         hooksecurefunc("BattlefieldMinimap_Update", function()
             if not DB.GetOpt("battleMap") then return end
-            for i = 1, 12 do
-                local tex = _G["BattlefieldMinimap" .. i]
-                if tex then tex:Hide() end
-            end
             ApplyBattleMapSettings()
         end)
         BattleMap.hookedUpdate = true
